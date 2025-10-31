@@ -1,0 +1,1181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Frog vs Mosquitos</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+        
+        #gameCanvas {
+            border: 2px solid #fff;
+            display: block;
+            background: #000;
+        }
+        
+        .game-container {
+            position: relative;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="1400" height="900"></canvas>
+    </div>
+
+    <script>
+        // Constants
+        const SCREEN_WIDTH = 1400;
+        const SCREEN_HEIGHT = 900;
+        const SIDEBAR_WIDTH = 250;
+        const GAME_WIDTH = SCREEN_WIDTH - SIDEBAR_WIDTH;
+        const FPS = 60;
+
+        // Colors
+        const BLACK = '#000000';
+        const GREEN = '#00ff00';
+        const DARK_GREEN = '#009600';
+        const RED = '#ff0000';
+        const ORANGE = '#ffa500';
+        const YELLOW = '#ffff00';
+        const GRAY = '#808080';
+        const WHITE = '#ffffff';
+        const BLUE = '#0000ff';
+        const CYAN = '#00ffff';
+
+        // Canvas setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Key tracking
+        const keys = {};
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', '1', '2', '3'].includes(e.key)) {
+                e.preventDefault();
+            }
+        });
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Utility function to calculate distance
+        function distance(x1, y1, x2, y2) {
+            return Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+        }
+
+        // Player class
+        class Player {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 20;
+                this.speed = 5;
+                this.lastDirectionX = 0;
+                this.lastDirectionY = -1;
+            }
+
+            update() {
+                let moved = false;
+                let newDirX = 0, newDirY = 0;
+
+                if (keys['ArrowLeft']) {
+                    this.x -= this.speed;
+                    newDirX = -1;
+                    moved = true;
+                }
+                if (keys['ArrowRight']) {
+                    this.x += this.speed;
+                    newDirX = 1;
+                    moved = true;
+                }
+                if (keys['ArrowUp']) {
+                    this.y -= this.speed;
+                    newDirY = -1;
+                    moved = true;
+                }
+                if (keys['ArrowDown']) {
+                    this.y += this.speed;
+                    newDirY = 1;
+                    moved = true;
+                }
+
+                if (moved) {
+                    this.lastDirectionX = newDirX;
+                    this.lastDirectionY = newDirY;
+                }
+
+                // Keep player on screen
+                this.x = Math.max(this.size / 2, Math.min(GAME_WIDTH - this.size / 2, this.x));
+                this.y = Math.max(this.size / 2, Math.min(SCREEN_HEIGHT - this.size / 2, this.y));
+            }
+
+            draw(ctx) {
+                // Draw frog as a green circle with eyes
+                ctx.fillStyle = GREEN;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.strokeStyle = DARK_GREEN;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Eyes
+                ctx.fillStyle = WHITE;
+                ctx.beginPath();
+                ctx.arc(this.x - 6, this.y - 6, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(this.x + 6, this.y - 6, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = BLACK;
+                ctx.beginPath();
+                ctx.arc(this.x - 6, this.y - 6, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(this.x + 6, this.y - 6, 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            getRect() {
+                return {
+                    x: this.x - this.size / 2,
+                    y: this.y - this.size / 2,
+                    width: this.size,
+                    height: this.size
+                };
+            }
+        }
+
+        // Mosquito class
+        class Mosquito {
+            constructor(x, y, type = 'normal') {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.onFire = false;
+                this.fireTimer = 0;
+
+                // Set properties based on type
+                const types = {
+                    normal: { size: 8, speed: 2.0, health: 1, color: '#505050', wingColor: '#c8c8c8', exp: 15, score: 10 },
+                    fast: { size: 6, speed: 3.0, health: 1, color: '#3c3c3c', wingColor: '#b4b4b4', exp: 20, score: 15 },
+                    tank: { size: 12, speed: 1.5, health: 3, color: '#64503c', wingColor: '#a08c78', exp: 40, score: 30 },
+                    brute: { size: 14, speed: 1.2, health: 4, color: '#783c3c', wingColor: '#b47878', exp: 60, score: 50 },
+                    runner: { size: 5, speed: 4.0, health: 1, color: '#3c643c', wingColor: '#78a078', exp: 25, score: 20 },
+                    spitter: { size: 10, speed: 2.2, health: 2, color: '#64643c', wingColor: '#a0a078', exp: 35, score: 25 },
+                    hulk: { size: 16, speed: 1.0, health: 8, color: '#3c5078', wingColor: '#788cb4', exp: 120, score: 80 },
+                    boss: { size: 20, speed: 0.8, health: 12, color: '#282828', wingColor: '#646464', exp: 200, score: 150 },
+                    nightmare: { size: 25, speed: 0.6, health: 20, color: '#501450', wingColor: '#8c508c', exp: 500, score: 300 }
+                };
+
+                const props = types[type] || types.normal;
+                Object.assign(this, props);
+                this.maxHealth = this.health;
+            }
+
+            update(playerX, playerY) {
+                if (!this.onFire) {
+                    const dx = playerX - this.x;
+                    const dy = playerY - this.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+
+                    if (dist > 0) {
+                        this.x += (dx / dist) * this.speed;
+                        this.y += (dy / dist) * this.speed;
+                    }
+                } else {
+                    this.fireTimer++;
+                    this.x += Math.random() * 4 - 2;
+                    this.y += Math.random() * 4 - 2;
+                }
+            }
+
+            takeDamage() {
+                this.health--;
+                if (this.health <= 0) {
+                    this.onFire = true;
+                    this.fireTimer = 0;
+                    return true;
+                }
+                return false;
+            }
+
+            isDead() {
+                return this.onFire && this.fireTimer > 60;
+            }
+
+            draw(ctx) {
+                if (this.onFire) {
+                    // Fire particles
+                    for (let i = 0; i < 3; i++) {
+                        const fireX = this.x + Math.random() * 12 - 6;
+                        const fireY = this.y + Math.random() * 12 - 6;
+                        const colors = [RED, ORANGE, YELLOW];
+                        ctx.fillStyle = colors[Math.floor(Math.random() * 3)];
+                        ctx.beginPath();
+                        ctx.arc(fireX, fireY, Math.random() * 3 + 1, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // Wings
+                const wingSize = Math.max(2, this.size / 2);
+                ctx.fillStyle = this.wingColor;
+                ctx.beginPath();
+                ctx.ellipse(this.x - wingSize / 2, this.y, wingSize / 2, wingSize / 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(this.x + wingSize / 2, this.y, wingSize / 2, wingSize / 4, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Body
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Proboscis
+                ctx.strokeStyle = BLACK;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(this.x - this.size / 2, this.y);
+                ctx.lineTo(this.x - this.size / 2 - this.size / 2, this.y);
+                ctx.stroke();
+
+                // Health bar
+                if (this.health < this.maxHealth && !this.onFire) {
+                    const ratio = this.health / this.maxHealth;
+                    const barWidth = this.size * 2;
+                    const barHeight = 3;
+                    const barX = this.x - barWidth / 2;
+                    const barY = this.y - this.size - 6;
+
+                    ctx.fillStyle = RED;
+                    ctx.fillRect(barX, barY, barWidth, barHeight);
+                    ctx.fillStyle = GREEN;
+                    ctx.fillRect(barX, barY, barWidth * ratio, barHeight);
+                }
+
+                // Eyes
+                if (this.size > 4) {
+                    ctx.fillStyle = RED;
+                    ctx.beginPath();
+                    ctx.arc(this.x - 1, this.y - 1, 1, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(this.x + 1, this.y - 1, 1, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            getRect() {
+                return {
+                    x: this.x - this.size / 2,
+                    y: this.y - this.size / 2,
+                    width: this.size,
+                    height: this.size
+                };
+            }
+        }
+
+        // FireBlast class
+        class FireBlast {
+            constructor(x, y, dirX, dirY, speedMult = 1.0, sizeMult = 1.0, rangeMult = 1.0, piercing = false, explosive = false) {
+                this.x = x;
+                this.y = y;
+                this.baseSpeed = 8;
+                this.speed = this.baseSpeed * speedMult;
+                this.baseSize = 5;
+                this.size = this.baseSize * sizeMult;
+                this.maxDistance = 600 * rangeMult;
+                this.distanceTraveled = 0;
+                this.piercing = piercing;
+                this.explosive = explosive;
+                this.hitsRemaining = piercing ? 3 : 1;
+                this.dx = dirX * this.speed;
+                this.dy = dirY * this.speed;
+            }
+
+            update() {
+                this.x += this.dx;
+                this.y += this.dy;
+                this.distanceTraveled += Math.abs(this.dx) + Math.abs(this.dy);
+            }
+
+            isOffScreen() {
+                return this.x < 0 || this.x > GAME_WIDTH || 
+                       this.y < 0 || this.y > SCREEN_HEIGHT || 
+                       this.distanceTraveled > this.maxDistance ||
+                       this.hitsRemaining <= 0;
+            }
+
+            draw(ctx) {
+                ctx.fillStyle = ORANGE;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = RED;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size / 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            getRect() {
+                return {
+                    x: this.x - this.size / 2,
+                    y: this.y - this.size / 2,
+                    width: this.size,
+                    height: this.size
+                };
+            }
+        }
+
+        // PowerUp class
+        class PowerUp {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.size = 12;
+                this.pulseTimer = 0;
+            }
+
+            update() {
+                this.pulseTimer++;
+            }
+
+            draw(ctx) {
+                const pulseSize = this.size + Math.sin(this.pulseTimer * 0.2) * 3;
+
+                ctx.fillStyle = CYAN;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, pulseSize, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = BLUE;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, pulseSize - 3, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = WHITE;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, pulseSize - 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                // + symbol
+                ctx.strokeStyle = BLACK;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(this.x - 4, this.y);
+                ctx.lineTo(this.x + 4, this.y);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y - 4);
+                ctx.lineTo(this.x, this.y + 4);
+                ctx.stroke();
+            }
+
+            getRect() {
+                return {
+                    x: this.x - this.size / 2,
+                    y: this.y - this.size / 2,
+                    width: this.size,
+                    height: this.size
+                };
+            }
+        }
+
+        // Check collision between two rectangles
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        // Game class
+        class Game {
+            constructor() {
+                this.gameState = 'title'; // 'title', 'playing', 'game_over'
+                this.player = new Player(GAME_WIDTH / 2, SCREEN_HEIGHT / 2);
+                this.mosquitos = [];
+                this.fireBlasts = [];
+                this.powerups = [];
+                
+                this.zombieSpawnTimer = 0;
+                this.powerupSpawnTimer = 0;
+                this.score = 0;
+                
+                this.baseMultishotLevel = 1;
+                this.powerupMultishotBonus = 0;
+                this.multishotTimer = 0;
+                
+                this.experience = 0;
+                this.level = 1;
+                this.expToNextLevel = 100;
+                this.pendingLevelUps = 0;
+                this.totalExperience = 0;
+                this.runsCompleted = 0;
+                
+                this.autoShootTimer = 0;
+                this.autoShootDelay = 30;
+                
+                this.baseZombieSpawnDelay = 120;
+                this.currentZombieSpawnDelay = this.baseZombieSpawnDelay;
+                this.gameTime = 0;
+                
+                this.eliteTimers = {
+                    fast: 0, tank: 0, brute: 0, runner: 0,
+                    spitter: 0, hulk: 0, boss: 0, nightmare: 0
+                };
+                
+                this.eliteDelays = {
+                    fast: 480, tank: 600, brute: 720, runner: 360,
+                    spitter: 540, hulk: 1200, boss: 1800, nightmare: 3600
+                };
+                
+                this.currentEliteDelays = { ...this.eliteDelays };
+                
+                this.bulletSpeedMultiplier = 1.0;
+                this.bulletSizeMultiplier = 1.0;
+                this.bulletRangeMultiplier = 1.0;
+                this.piercingShots = false;
+                this.explosiveRounds = false;
+                this.doubleTap = false;
+                
+                this.permanentMultishot = 1;
+                this.permanentFireRate = 30;
+                this.permanentUpgrades = {
+                    bulletSpeed: 1.0,
+                    bulletSize: 1.0,
+                    bulletRange: 1.0,
+                    piercing: false,
+                    explosive: false,
+                    doubleTap: false
+                };
+                
+                this.showingUpgrades = false;
+                this.upgradeOptions = [];
+            }
+
+            get multishotLevel() {
+                return this.baseMultishotLevel + this.powerupMultishotBonus;
+            }
+
+            spawnMosquito(type = 'normal') {
+                const side = Math.floor(Math.random() * 4);
+                let x, y;
+                if (side === 0) { // Top
+                    x = Math.random() * GAME_WIDTH;
+                    y = 0;
+                } else if (side === 1) { // Right
+                    x = GAME_WIDTH;
+                    y = Math.random() * SCREEN_HEIGHT;
+                } else if (side === 2) { // Bottom
+                    x = Math.random() * GAME_WIDTH;
+                    y = SCREEN_HEIGHT;
+                } else { // Left
+                    x = 0;
+                    y = Math.random() * SCREEN_HEIGHT;
+                }
+                this.mosquitos.push(new Mosquito(x, y, type));
+            }
+
+            getAvailableElites() {
+                const available = [];
+                if (this.gameTime >= 300) available.push('fast', 'runner');
+                if (this.gameTime >= 600) available.push('tank', 'spitter');
+                if (this.gameTime >= 1200) available.push('brute');
+                if (this.gameTime >= 2400) available.push('hulk');
+                if (this.gameTime >= 3600) available.push('boss');
+                if (this.gameTime >= 7200) available.push('nightmare');
+                return available;
+            }
+
+            spawnPowerup() {
+                const x = 50 + Math.random() * (GAME_WIDTH - 100);
+                const y = 50 + Math.random() * (SCREEN_HEIGHT - 100);
+                this.powerups.push(new PowerUp(x, y));
+            }
+
+            shootFire() {
+                if (this.multishotLevel === 1) {
+                    const blast = new FireBlast(
+                        this.player.x, this.player.y,
+                        this.player.lastDirectionX, this.player.lastDirectionY,
+                        this.bulletSpeedMultiplier, this.bulletSizeMultiplier,
+                        this.bulletRangeMultiplier, this.piercingShots, this.explosiveRounds
+                    );
+                    this.fireBlasts.push(blast);
+                } else {
+                    const baseAngle = Math.atan2(this.player.lastDirectionY, this.player.lastDirectionX);
+                    const spread = 0.3;
+
+                    for (let i = 0; i < this.multishotLevel; i++) {
+                        let angleOffset;
+                        if (this.multishotLevel === 2) {
+                            angleOffset = (i - 0.5) * spread;
+                        } else {
+                            angleOffset = (i - (this.multishotLevel - 1) / 2) * spread;
+                        }
+
+                        const shotAngle = baseAngle + angleOffset;
+                        const dirX = Math.cos(shotAngle);
+                        const dirY = Math.sin(shotAngle);
+
+                        const blast = new FireBlast(
+                            this.player.x, this.player.y, dirX, dirY,
+                            this.bulletSpeedMultiplier, this.bulletSizeMultiplier,
+                            this.bulletRangeMultiplier, this.piercingShots, this.explosiveRounds
+                        );
+                        this.fireBlasts.push(blast);
+                    }
+                }
+            }
+
+            addExperience(exp) {
+                this.experience += exp;
+                this.totalExperience += exp;
+
+                while (this.experience >= this.expToNextLevel) {
+                    this.experience -= this.expToNextLevel;
+                    this.level++;
+                    this.pendingLevelUps++;
+                    this.expToNextLevel = Math.floor(this.expToNextLevel * 1.2);
+                }
+
+                if (this.pendingLevelUps > 0 && !this.showingUpgrades) {
+                    this.showUpgradeMenu();
+                }
+            }
+
+            showUpgradeMenu() {
+                this.showingUpgrades = true;
+                const allUpgrades = [
+                    ["Rapid Fire", "Shoot twice as fast"],
+                    ["Extra Bullets", "Add +1 bullet per shot"],
+                    ["Piercing Shots", "Bullets go through multiple mosquitos"],
+                    ["Explosive Rounds", "Bullets create fire explosions"],
+                    ["Double Tap", "Each shot fires twice"],
+                    ["Bullet Storm", "Add +2 bullets per shot"],
+                    ["Machine Gun", "Shoot 3x faster"]
+                ];
+
+                const shuffled = allUpgrades.sort(() => Math.random() - 0.5);
+                this.upgradeOptions = shuffled.slice(0, 3);
+            }
+
+            applyUpgrade(index) {
+                const [name, _] = this.upgradeOptions[index];
+
+                if (name === "Rapid Fire") {
+                    this.autoShootDelay = Math.max(5, Math.floor(this.autoShootDelay / 2));
+                    this.permanentFireRate = this.autoShootDelay;
+                } else if (name === "Extra Bullets") {
+                    this.baseMultishotLevel++;
+                    this.permanentMultishot++;
+                } else if (name === "Piercing Shots") {
+                    this.piercingShots = true;
+                    this.permanentUpgrades.piercing = true;
+                } else if (name === "Explosive Rounds") {
+                    this.explosiveRounds = true;
+                    this.permanentUpgrades.explosive = true;
+                } else if (name === "Double Tap") {
+                    this.doubleTap = true;
+                    this.permanentUpgrades.doubleTap = true;
+                } else if (name === "Bullet Storm") {
+                    this.baseMultishotLevel += 2;
+                    this.permanentMultishot += 2;
+                } else if (name === "Machine Gun") {
+                    this.autoShootDelay = Math.max(3, Math.floor(this.autoShootDelay / 3));
+                    this.permanentFireRate = this.autoShootDelay;
+                }
+
+                this.pendingLevelUps--;
+                if (this.pendingLevelUps <= 0) {
+                    this.showingUpgrades = false;
+                    this.upgradeOptions = [];
+                } else {
+                    this.showUpgradeMenu();
+                }
+            }
+
+            restartGame() {
+                this.runsCompleted++;
+                this.gameState = 'playing';
+                
+                this.player = new Player(GAME_WIDTH / 2, SCREEN_HEIGHT / 2);
+                this.mosquitos = [];
+                this.fireBlasts = [];
+                this.powerups = [];
+                
+                this.zombieSpawnTimer = 0;
+                this.powerupSpawnTimer = 0;
+                this.autoShootTimer = 0;
+                this.gameTime = 0;
+                
+                for (let key in this.eliteTimers) {
+                    this.eliteTimers[key] = 0;
+                }
+                
+                this.score = 0;
+                this.currentZombieSpawnDelay = this.baseZombieSpawnDelay;
+                this.currentEliteDelays = { ...this.eliteDelays };
+                
+                this.powerupMultishotBonus = 0;
+                this.multishotTimer = 0;
+                
+                this.baseMultishotLevel = this.permanentMultishot;
+                this.autoShootDelay = this.permanentFireRate;
+                this.bulletSpeedMultiplier = this.permanentUpgrades.bulletSpeed;
+                this.bulletSizeMultiplier = this.permanentUpgrades.bulletSize;
+                this.bulletRangeMultiplier = this.permanentUpgrades.bulletRange;
+                this.piercingShots = this.permanentUpgrades.piercing;
+                this.explosiveRounds = this.permanentUpgrades.explosive;
+                this.doubleTap = this.permanentUpgrades.doubleTap;
+                
+                this.showingUpgrades = false;
+                this.upgradeOptions = [];
+            }
+
+            update() {
+                if (this.showingUpgrades) return true;
+
+                this.player.update();
+                this.gameTime++;
+
+                // Auto-shooting
+                this.autoShootTimer++;
+                if (this.autoShootTimer >= this.autoShootDelay) {
+                    this.shootFire();
+                    if (this.doubleTap) {
+                        this.shootFire();
+                    }
+                    this.autoShootTimer = 0;
+                }
+
+                // Spawn normal mosquitos
+                this.zombieSpawnTimer++;
+                if (this.zombieSpawnTimer >= this.currentZombieSpawnDelay) {
+                    this.spawnMosquito('normal');
+                    this.zombieSpawnTimer = 0;
+                    this.currentZombieSpawnDelay = Math.max(1, Math.floor(this.currentZombieSpawnDelay * 0.98));
+                }
+
+                // Spawn elite mosquitos
+                const availableElites = this.getAvailableElites();
+                for (let eliteType of availableElites) {
+                    this.eliteTimers[eliteType]++;
+                    if (this.eliteTimers[eliteType] >= this.currentEliteDelays[eliteType]) {
+                        this.spawnMosquito(eliteType);
+                        this.eliteTimers[eliteType] = 0;
+
+                        if (['fast', 'runner'].includes(eliteType)) {
+                            this.currentEliteDelays[eliteType] = Math.max(30, Math.floor(this.currentEliteDelays[eliteType] * 0.97));
+                        } else if (['tank', 'spitter', 'brute'].includes(eliteType)) {
+                            this.currentEliteDelays[eliteType] = Math.max(60, Math.floor(this.currentEliteDelays[eliteType] * 0.985));
+                        } else if (['hulk', 'boss'].includes(eliteType)) {
+                            this.currentEliteDelays[eliteType] = Math.max(120, Math.floor(this.currentEliteDelays[eliteType] * 0.995));
+                        } else {
+                            this.currentEliteDelays[eliteType] = Math.max(300, Math.floor(this.currentEliteDelays[eliteType] * 0.999));
+                        }
+                    }
+                }
+
+                // Spawn powerups
+                this.powerupSpawnTimer++;
+                if (this.powerupSpawnTimer > 600) {
+                    this.spawnPowerup();
+                    this.powerupSpawnTimer = 0;
+                }
+
+                // Update multishot timer
+                if (this.multishotTimer > 0) {
+                    this.multishotTimer--;
+                    if (this.multishotTimer === 0) {
+                        this.powerupMultishotBonus = 0;
+                    }
+                }
+
+                // Update mosquitos
+                for (let i = this.mosquitos.length - 1; i >= 0; i--) {
+                    const mosquito = this.mosquitos[i];
+                    mosquito.update(this.player.x, this.player.y);
+                    if (mosquito.isDead()) {
+                        this.mosquitos.splice(i, 1);
+                        this.score += mosquito.score;
+                        this.addExperience(mosquito.exp);
+                    }
+                }
+
+                // Update powerups
+                for (let powerup of this.powerups) {
+                    powerup.update();
+                }
+
+                // Update fire blasts
+                for (let i = this.fireBlasts.length - 1; i >= 0; i--) {
+                    const blast = this.fireBlasts[i];
+                    blast.update();
+                    if (blast.isOffScreen()) {
+                        this.fireBlasts.splice(i, 1);
+                    }
+                }
+
+                // Check collisions between fire blasts and mosquitos
+                for (let i = this.fireBlasts.length - 1; i >= 0; i--) {
+                    const blast = this.fireBlasts[i];
+                    const blastRect = blast.getRect();
+
+                    for (let mosquito of this.mosquitos) {
+                        if (!mosquito.onFire && checkCollision(blastRect, mosquito.getRect())) {
+                            mosquito.takeDamage();
+                            blast.hitsRemaining--;
+
+                            if (blast.explosive) {
+                                for (let nearby of this.mosquitos) {
+                                    const dist = distance(mosquito.x, mosquito.y, nearby.x, nearby.y);
+                                    if (dist < 50 && !nearby.onFire) {
+                                        nearby.takeDamage();
+                                    }
+                                }
+                            }
+
+                            if (!blast.piercing || blast.hitsRemaining <= 0) {
+                                this.fireBlasts.splice(i, 1);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // Check collision between player and powerups
+                const playerRect = this.player.getRect();
+                for (let i = this.powerups.length - 1; i >= 0; i--) {
+                    const powerup = this.powerups[i];
+                    if (checkCollision(playerRect, powerup.getRect())) {
+                        this.powerups.splice(i, 1);
+                        this.powerupMultishotBonus = Math.min(3, this.powerupMultishotBonus + 1);
+                        this.multishotTimer = 600;
+                        this.score += 50;
+                        this.addExperience(25);
+                    }
+                }
+
+                // Check collision between player and mosquitos
+                for (let mosquito of this.mosquitos) {
+                    if (!mosquito.onFire && checkCollision(playerRect, mosquito.getRect())) {
+                        this.gameState = 'game_over';
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            drawTitleScreen() {
+                ctx.fillStyle = BLACK;
+                ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+                // Gradient-like background
+                for (let i = 0; i < 10; i++) {
+                    const green = 100 + i * 15;
+                    ctx.fillStyle = `rgb(0, ${green}, 0)`;
+                    ctx.fillRect(0, i * 90, SCREEN_WIDTH, 90);
+                }
+
+                // Lily pads
+                const lilyPads = [[200, 600], [400, 700], [900, 650], [1100, 750]];
+                for (let [lx, ly] of lilyPads) {
+                    ctx.fillStyle = DARK_GREEN;
+                    ctx.beginPath();
+                    ctx.arc(lx, ly, 40, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = GREEN;
+                    ctx.beginPath();
+                    ctx.arc(lx, ly, 35, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = BLACK;
+                    ctx.beginPath();
+                    ctx.arc(lx + 25, ly - 10, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Decorative mosquitos
+                const mosquitos = [[300, 200], [800, 150], [1000, 250], [500, 300]];
+                for (let [mx, my] of mosquitos) {
+                    ctx.fillStyle = '#505050';
+                    ctx.beginPath();
+                    ctx.arc(mx, my, 5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#3c3c3c';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(mx - 8, my);
+                    ctx.lineTo(mx - 3, my);
+                    ctx.stroke();
+                }
+
+                // Big frog
+                const frogX = SCREEN_WIDTH / 2;
+                const frogY = SCREEN_HEIGHT / 2 - 50;
+                ctx.fillStyle = GREEN;
+                ctx.beginPath();
+                ctx.arc(frogX, frogY, 60, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = DARK_GREEN;
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                ctx.arc(frogX, frogY, 60, 0, Math.PI * 2);
+                ctx.stroke();
+
+                // Eyes
+                ctx.fillStyle = WHITE;
+                ctx.beginPath();
+                ctx.arc(frogX - 20, frogY - 20, 15, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(frogX + 20, frogY - 20, 15, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = BLACK;
+                ctx.beginPath();
+                ctx.arc(frogX - 20, frogY - 20, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(frogX + 20, frogY - 20, 8, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Fire blast
+                const fireX = frogX + 80;
+                const fireY = frogY;
+                ctx.fillStyle = ORANGE;
+                ctx.beginPath();
+                ctx.arc(fireX, fireY, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = RED;
+                ctx.beginPath();
+                ctx.arc(fireX, fireY, 5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Title
+                ctx.font = 'bold 96px Arial';
+                ctx.fillStyle = DARK_GREEN;
+                ctx.textAlign = 'center';
+                ctx.fillText('FROG vs MOSQUITOS', SCREEN_WIDTH / 2 + 3, 123);
+                ctx.fillStyle = GREEN;
+                ctx.fillText('FROG vs MOSQUITOS', SCREEN_WIDTH / 2, 120);
+
+                // Subtitle
+                ctx.font = 'bold 48px Arial';
+                ctx.fillStyle = YELLOW;
+                ctx.fillText('Survive the Swarm!', SCREEN_WIDTH / 2, 200);
+
+                // Instructions
+                ctx.font = '24px Arial';
+                ctx.fillStyle = WHITE;
+                const instructions = [
+                    'Use ARROW KEYS to move your frog',
+                    'Auto-shoot fire blasts at mosquitoes',
+                    'Collect power-ups to get stronger',
+                    'Level up to unlock permanent upgrades',
+                    'Survive as long as you can!'
+                ];
+                let yStart = SCREEN_HEIGHT / 2 + 100;
+                for (let i = 0; i < instructions.length; i++) {
+                    ctx.fillText(instructions[i], SCREEN_WIDTH / 2, yStart + i * 30);
+                }
+
+                // Pulsing start text
+                const pulse = Math.abs(Math.sin(Date.now() / 500));
+                const alpha = 155 + pulse * 100;
+                ctx.fillStyle = `rgb(${alpha}, ${alpha}, 0)`;
+                ctx.font = 'bold 48px Arial';
+                ctx.fillText('Press SPACE to Start', SCREEN_WIDTH / 2, SCREEN_HEIGHT - 100);
+            }
+
+            draw() {
+                ctx.fillStyle = BLACK;
+                ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+                // Draw sidebar background
+                ctx.fillStyle = '#1e1e1e';
+                ctx.fillRect(GAME_WIDTH, 0, SIDEBAR_WIDTH, SCREEN_HEIGHT);
+                ctx.strokeStyle = WHITE;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(GAME_WIDTH, 0);
+                ctx.lineTo(GAME_WIDTH, SCREEN_HEIGHT);
+                ctx.stroke();
+
+                // Draw game objects if not showing upgrades
+                if (!this.showingUpgrades) {
+                    this.player.draw(ctx);
+
+                    for (let mosquito of this.mosquitos) {
+                        mosquito.draw(ctx);
+                    }
+
+                    for (let powerup of this.powerups) {
+                        powerup.draw(ctx);
+                    }
+
+                    for (let blast of this.fireBlasts) {
+                        blast.draw(ctx);
+                    }
+                }
+
+                // Draw sidebar UI
+                const sidebarX = GAME_WIDTH + 10;
+                let yOffset = 20;
+
+                ctx.font = '36px Arial';
+                ctx.fillStyle = WHITE;
+                ctx.textAlign = 'left';
+                ctx.fillText(`Score: ${this.score}`, sidebarX, yOffset);
+                yOffset += 40;
+
+                ctx.fillStyle = YELLOW;
+                ctx.fillText(`Level: ${this.level}`, sidebarX, yOffset);
+                yOffset += 30;
+
+                ctx.font = '24px Arial';
+                ctx.fillStyle = WHITE;
+                ctx.fillText(`Runs: ${this.runsCompleted}`, sidebarX, yOffset);
+                yOffset += 25;
+
+                // Experience bar
+                const expBarWidth = SIDEBAR_WIDTH - 30;
+                const expBarHeight = 15;
+                ctx.fillStyle = GRAY;
+                ctx.fillRect(sidebarX, yOffset, expBarWidth, expBarHeight);
+                const expProgress = this.experience / this.expToNextLevel;
+                ctx.fillStyle = GREEN;
+                ctx.fillRect(sidebarX, yOffset, expBarWidth * expProgress, expBarHeight);
+                ctx.strokeStyle = WHITE;
+                ctx.lineWidth = 2;
+                ctx.strokeRect(sidebarX, yOffset, expBarWidth, expBarHeight);
+                yOffset += 25;
+
+                ctx.fillText(`EXP: ${this.experience}/${this.expToNextLevel}`, sidebarX, yOffset);
+                yOffset += 40;
+
+                ctx.fillStyle = CYAN;
+                ctx.fillText(`Bullets: ${this.multishotLevel}x`, sidebarX, yOffset);
+                yOffset += 20;
+
+                ctx.fillStyle = WHITE;
+                ctx.fillText(`Base: ${this.baseMultishotLevel}`, sidebarX, yOffset);
+                yOffset += 15;
+                ctx.fillText(`Bonus: ${this.powerupMultishotBonus}`, sidebarX, yOffset);
+                yOffset += 15;
+
+                if (this.multishotTimer > 0) {
+                    ctx.fillStyle = CYAN;
+                    ctx.fillText(`Time: ${Math.floor(this.multishotTimer / 60) + 1}s`, sidebarX, yOffset);
+                }
+                yOffset += 30;
+
+                ctx.fillStyle = GREEN;
+                ctx.fillText('Auto-shoot: ON', sidebarX, yOffset);
+                yOffset += 20;
+                ctx.fillText(`Rate: ${(60 / this.autoShootDelay).toFixed(1)}/sec`, sidebarX, yOffset);
+                yOffset += 40;
+
+                const mosquitoRate = 60 / this.currentZombieSpawnDelay;
+                ctx.fillStyle = RED;
+                if (mosquitoRate > 999) {
+                    ctx.fillText('Mosquito: 999+/sec', sidebarX, yOffset);
+                } else {
+                    ctx.fillText(`Mosquito: ${mosquitoRate.toFixed(1)}/sec`, sidebarX, yOffset);
+                }
+                yOffset += 40;
+
+                ctx.fillStyle = WHITE;
+                ctx.fillText('Arrow keys to move', sidebarX, SCREEN_HEIGHT - 60);
+                ctx.fillText('Auto-shooting enabled', sidebarX, SCREEN_HEIGHT - 40);
+
+                // Draw upgrade menu if showing
+                if (this.showingUpgrades) {
+                    this.drawUpgradeMenu();
+                }
+            }
+
+            drawUpgradeMenu() {
+                // Semi-transparent overlay
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+                ctx.fillRect(0, 0, GAME_WIDTH, SCREEN_HEIGHT);
+
+                // Menu background
+                const menuWidth = 600;
+                const menuHeight = 400;
+                const menuX = (GAME_WIDTH - menuWidth) / 2;
+                const menuY = (SCREEN_HEIGHT - menuHeight) / 2;
+
+                ctx.fillStyle = '#323232';
+                ctx.fillRect(menuX, menuY, menuWidth, menuHeight);
+                ctx.strokeStyle = WHITE;
+                ctx.lineWidth = 3;
+                ctx.strokeRect(menuX, menuY, menuWidth, menuHeight);
+
+                // Title
+                ctx.font = 'bold 36px Arial';
+                ctx.fillStyle = YELLOW;
+                ctx.textAlign = 'center';
+                ctx.fillText('LEVEL UP! Choose an Upgrade:', menuX + menuWidth / 2, menuY + 50);
+
+                // Upgrade options
+                ctx.textAlign = 'left';
+                let yStart = menuY + 100;
+                for (let i = 0; i < this.upgradeOptions.length; i++) {
+                    const [name, description] = this.upgradeOptions[i];
+                    const y = yStart + i * 80;
+
+                    ctx.font = 'bold 36px Arial';
+                    ctx.fillStyle = WHITE;
+                    ctx.fillText(`${i + 1}. ${name}`, menuX + 30, y);
+
+                    ctx.font = '24px Arial';
+                    ctx.fillStyle = GRAY;
+                    ctx.fillText(description, menuX + 50, y + 30);
+                }
+
+                // Instructions
+                ctx.font = '24px Arial';
+                ctx.fillStyle = CYAN;
+                ctx.textAlign = 'center';
+                ctx.fillText('Press 1, 2, or 3 to select an upgrade', menuX + menuWidth / 2, menuY + menuHeight - 30);
+            }
+
+            drawGameOver() {
+                ctx.fillStyle = BLACK;
+                ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+                // Draw sidebar
+                ctx.fillStyle = '#1e1e1e';
+                ctx.fillRect(GAME_WIDTH, 0, SIDEBAR_WIDTH, SCREEN_HEIGHT);
+                ctx.strokeStyle = WHITE;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(GAME_WIDTH, 0);
+                ctx.lineTo(GAME_WIDTH, SCREEN_HEIGHT);
+                ctx.stroke();
+
+                // Game over text
+                const centerX = GAME_WIDTH / 2;
+                const centerY = SCREEN_HEIGHT / 2;
+
+                ctx.font = 'bold 48px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = RED;
+                ctx.fillText('GAME OVER!', centerX, centerY - 80);
+
+                ctx.font = '36px Arial';
+                ctx.fillStyle = WHITE;
+                ctx.fillText(`Final Score: ${this.score}`, centerX, centerY - 40);
+
+                ctx.fillStyle = YELLOW;
+                ctx.fillText(`Reached Level: ${this.level}`, centerX, centerY - 10);
+
+                ctx.fillStyle = GREEN;
+                ctx.fillText('Press SPACEBAR to restart', centerX, centerY + 30);
+
+                ctx.font = '24px Arial';
+                ctx.fillStyle = GRAY;
+                ctx.fillText('Close tab to exit', centerX, centerY + 70);
+
+                // Sidebar stats
+                const sidebarX = GAME_WIDTH + 10;
+                let yOffset = 50;
+
+                ctx.textAlign = 'left';
+                ctx.font = 'bold 36px Arial';
+                ctx.fillStyle = WHITE;
+                ctx.fillText('Character Stats:', sidebarX, yOffset);
+                yOffset += 50;
+
+                ctx.font = '24px Arial';
+                ctx.fillStyle = YELLOW;
+                ctx.fillText(`Character Level: ${this.level}`, sidebarX, yOffset);
+                yOffset += 25;
+
+                ctx.fillStyle = WHITE;
+                ctx.fillText(`Runs Completed: ${this.runsCompleted}`, sidebarX, yOffset);
+                yOffset += 25;
+
+                ctx.fillStyle = GREEN;
+                ctx.fillText(`Total EXP: ${this.totalExperience}`, sidebarX, yOffset);
+                yOffset += 40;
+
+                ctx.font = 'bold 36px Arial';
+                ctx.fillStyle = WHITE;
+                ctx.fillText('This Run:', sidebarX, yOffset);
+                yOffset += 35;
+
+                ctx.font = '24px Arial';
+                ctx.fillText(`Score: ${this.score}`, sidebarX, yOffset);
+                yOffset += 25;
+
+                const mosquitosKilled = Math.floor(this.score / 10);
+                ctx.fillStyle = RED;
+                ctx.fillText(`Mosquitos killed: ${mosquitosKilled}`, sidebarX, yOffset);
+            }
+        }
+
+        // Create game instance
+        const game = new Game();
+
+        // Handle input for title screen, game over, and upgrades
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ') {
+                if (game.gameState === 'title') {
+                    game.gameState = 'playing';
+                } else if (game.gameState === 'game_over') {
+                    game.restartGame();
+                }
+            } else if (game.showingUpgrades) {
+                if (e.key === '1' && game.upgradeOptions.length >= 1) {
+                    game.applyUpgrade(0);
+                } else if (e.key === '2' && game.upgradeOptions.length >= 2) {
+                    game.applyUpgrade(1);
+                } else if (e.key === '3' && game.upgradeOptions.length >= 3) {
+                    game.applyUpgrade(2);
+                }
+            }
+        });
+
+        // Game loop
+        function gameLoop() {
+            if (game.gameState === 'title') {
+                game.drawTitleScreen();
+            } else if (game.gameState === 'playing') {
+                game.update();
+                game.draw();
+            } else if (game.gameState === 'game_over') {
+                game.drawGameOver();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start the game loop
+        gameLoop();
+    </script>
+</body>
+</html>
+
